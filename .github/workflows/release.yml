@@ -1,0 +1,38 @@
+# 🖥️ Builds the Mzk Player Windows installer and publishes it as a GitHub release of this repo.
+# Run it: Actions ▸ "Release Mzk Player" ▸ Run workflow   (or push a tag like v1.0.1)
+# Needs the repo secret MZK_APP_KEY (same value as the Cloudflare secret MZK_APP_KEY of the mzk-website Worker).
+name: Release Mzk Player
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - name: Put the app key in
+        shell: bash
+        env: { K: "${{ secrets.MZK_APP_KEY }}" }
+        run: |
+          if [ -z "$K" ]; then echo "::error::Add the repo secret MZK_APP_KEY first (Settings > Secrets and variables > Actions)"; exit 1; fi
+          sed -i "s/__MZK_APP_KEY__/$K/" config.js
+      - name: Build the installer
+        run: npx electron-builder --win --x64 --publish never
+      - name: Publish the release
+        shell: bash
+        env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+        run: |
+          V=$(node -p "require('./package.json').version")
+          F=$(ls dist/Mzk-Player-Setup.exe dist/*.blockmap dist/latest.yml 2>/dev/null | grep -v uninstaller)
+          echo "Uploading: $F"
+          if gh release view "v$V" >/dev/null 2>&1; then
+            gh release upload "v$V" $F --clobber
+          else
+            gh release create "v$V" $F --target "$GITHUB_SHA" --title "Mzk Player $V" --notes "Mzk Player $V"
+          fi
